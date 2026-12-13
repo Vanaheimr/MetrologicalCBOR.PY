@@ -1,9 +1,7 @@
 """Independent examples outside the shared annex."""
 import unittest
-from cbor import decode, encode, Tag, Rejected
-from documents import from_json, to_json
-from reading import parse, render, canonical
-from runner import observe
+from metrological_cbor import decode, encode, Tag, Rejected, from_json, to_json, parse, render, canonical
+from metrological_cbor.runner import observe
 
 
 class ReferenceTests(unittest.TestCase):

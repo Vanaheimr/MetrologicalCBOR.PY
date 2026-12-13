@@ -5,8 +5,8 @@ import json
 import math
 from uuid import UUID
 
-from cbor import Tag, Rejected, require, encode
-from reading import digits, number, parse, render
+from .cbor import Tag, Rejected, require, encode
+from .reading import digits, number, parse, render
 
 
 def epoch(seconds):

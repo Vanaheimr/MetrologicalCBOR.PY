@@ -1,7 +1,7 @@
 """Tag 44252 model and metrological-text grammar, implemented from sections 3 and 4."""
 import math
 import re
-from cbor import Tag, require, Rejected
+from .cbor import Tag, require, Rejected
 
 SYMBOLS = dict(enumerate(
     "1 Wh W A V % °C s Hz var VA Ah varh Ω m g K h min J Pa bit/s S mol cd N C F Wb T H lm lx Bq Gy Sv kat rad sr".split(), 1))

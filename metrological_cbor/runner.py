@@ -5,9 +5,9 @@ import json
 from pathlib import Path
 import platform
 
-from cbor import Rejected, decode, encode
-from reading import canonical, parse, render
-from documents import from_json, to_json
+from .cbor import Rejected, decode, encode
+from .reading import canonical, parse, render
+from .documents import from_json, to_json
 
 
 def ok(**output):
@@ -91,10 +91,14 @@ def record(paths):
                 version="1.0 (Python " + platform.python_version() + ")", inputSha256=hashes, results=results)
 
 
-if __name__ == "__main__":
+def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--protocol", choices=["1"], default="1")
     cli.add_argument("output", type=Path)
     cli.add_argument("inputs", nargs="+", type=Path)
     args = cli.parse_args()
     args.output.write_text(json.dumps(record(args.inputs), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
