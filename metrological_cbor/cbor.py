@@ -2,6 +2,7 @@
 from dataclasses import dataclass, fields
 from decimal import Decimal
 import struct
+from typing import Any
 
 from .errors import ErrorCode, Rejected, require
 
@@ -34,7 +35,7 @@ MANTISSA_BOUND = 10**MAX_DIGITS
 @dataclass(frozen=True)
 class Tag:
     number: int
-    value: object
+    value: Any
 
 
 def decimal_item(value: Decimal | int) -> Tag | int:
@@ -42,9 +43,10 @@ def decimal_item(value: Decimal | int) -> Tag | int:
     if type(value) is int:
         require(abs(value) < MANTISSA_BOUND, "mantissa limit", ErrorCode.MANTISSA)
         return value
-    require(isinstance(value, Decimal) and value.is_finite(),
-            "expected a finite Decimal or int", ErrorCode.NUMBER)
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise Rejected("expected a finite Decimal or int", ErrorCode.NUMBER)
     sign, digits, exponent = value.as_tuple()
+    assert isinstance(exponent, int)  # Finite Decimal.
     require(abs(exponent) <= MAX_EXPONENT, "decimal exponent limit", ErrorCode.EXPONENT)
     if value.is_zero():
         return Tag(4, [exponent, 0]) if exponent < 0 else 0
@@ -63,7 +65,7 @@ def head(major, value):
     raise Rejected("argument exceeds uint64")
 
 
-def encode(value):
+def encode(value: Any) -> bytes:
     if isinstance(value, Decimal):
         return encode(decimal_item(value))
     if value is None:
@@ -201,7 +203,8 @@ class Reader:
         return Tag(n, value)
 
 
-def decode(data, *, deterministic: bool = False, limits: DecodeLimits = DEFAULT_LIMITS):
+def decode(data: bytes | bytearray | memoryview, *, deterministic: bool = False,
+           limits: DecodeLimits = DEFAULT_LIMITS) -> Any:
     reader = Reader(data, limits, deterministic)
     try:
         item = reader.item()

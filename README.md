@@ -12,12 +12,13 @@ The bounded CBOR subset covers the supported profiles. COSE and X.509 are out of
 
 ## Quick start
 
-Run Python from the root of a local checkout. Each Python example below
-includes its own imports and data.
+Install from a checkout in a virtual environment. Each Python example below
+includes its own imports and data. The wheel includes a PEP 561 `py.typed` marker.
 
 ```sh
 git clone https://github.com/Vanaheimr/MetrologicalCBOR.PY.git
 cd MetrologicalCBOR.PY
+python -m pip install .
 ```
 
 ### Read a meter value and send it as CBOR
@@ -114,7 +115,75 @@ assert str(toughness) == "12.30 Pa·m^1/2"
 assert Measurement.parse(str(toughness)) == toughness
 ```
 
+### Change an SI prefix explicitly
+
+```python
+from metrological_cbor import Measurement, Prefix
+
+reading = Measurement.parse("(1.230 ±0.010) kWh, k=2")
+base = reading.to_prefix(Prefix.None_)
+assert base.to_text() == "(1230 ±10) Wh, k=2"
+assert base.to_prefix(Prefix.Kilo) == reading
+```
+
+The value and uncertainty magnitude move together. The coverage factor stays
+unchanged. Integer encoding cannot express resolution coarser than one unit,
+so keep the original reading when its displayed scale matters. Prefix changes
+on Celsius are rejected to avoid confusing temperatures with differences.
+
+### Register a private unit for one application
+
+The standard registry contains 50 units. Private IDs range from 32768 to
+65535. Both ends of the connection must agree on their meaning. Only the ID
+travels in the encoded measurement.
+
+```python
+from metrological_cbor import Measurement, STANDARD_REGISTRY
+
+units = STANDARD_REGISTRY.register(40000, "pulse", aliases=("pulses",))
+assert len(STANDARD_REGISTRY) == 50
+assert units.by_id(40000) == units.by_symbol("pulses")
+reading = Measurement.parse("1.20 kpulses", registry=units)
+assert str(reading) == "1.20 kpulse"
+assert Measurement.from_cbor(reading.to_cbor(), registry=units) == reading
+```
+
+Each registration returns a new registry. Duplicate IDs, symbols and aliases
+are rejected. An exact unit spelling takes precedence over a prefix split.
+If a new symbol would make a prefixed reading ambiguous, the formatter
+writes an explicit power of ten.
+
 ## Metering documents
+
+### Edit a nested record in Python
+
+`Document.data` exposes a mutable tree. Recognized readings become
+`Measurement` objects. Decimal fractions within the model bounds become
+`Decimal` values. Set `auto=False` on JSON input to leave all strings alone.
+
+```python
+from decimal import Decimal
+from metrological_cbor import Document, Measurement, UnitRegistry
+
+units = UnitRegistry().register(40000, "pulse")
+record = Document.from_json('{"counts":["12 pulse"],"price":0.30}', registry=units)
+assert record.data["price"].as_tuple() == Decimal("0.30").as_tuple()
+record.data["counts"].append(Measurement.parse("15 pulse", registry=units))
+received = Document.from_cbor(record.to_cbor(), registry=units)
+assert received.data["counts"][1].value == 15
+assert received.to_json() == '{"price":0.30,"counts":["12 pulse","15 pulse"]}'
+```
+
+You can also build a document directly.
+
+```python
+from metrological_cbor import Document, Measurement
+
+session = Document({"label": "5 A", "current": Measurement.parse("16.0 A")})
+received = Document.from_cbor(session.to_cbor())
+assert received.data["label"] == "5 A"
+assert received.data["current"].to_text() == "16.0 A"
+```
 
 ### Convert an entire JSON record
 
@@ -164,7 +233,7 @@ assert Measurement.from_tag(received["current"]).value == 16
 
 This example assumes two consecutive readings from the same cumulative
 register with no reset or rollover. Check the units and prefixes before
-subtracting. The library does not convert between Wh and kWh for you.
+subtracting. If needed, use `to_prefix` to select a common scale first.
 
 ```python
 from decimal import Decimal
@@ -257,6 +326,25 @@ assert tag == Tag(44252, [5, 4])  # Unit ID 4 represents amperes.
 assert render(tag) == "5 A"
 assert Measurement.from_tag(tag).to_tag() == tag
 ```
+
+## Building and testing
+
+Install the optional test tools, run the generated properties and collect
+branch coverage. The default installation has no third-party dependencies.
+
+```sh
+python -m pip install '.[test]' build mypy
+python -m mypy metrological_cbor
+python -m coverage run -m unittest discover -s tests
+python -m coverage run --append -m unittest discover -s properties
+python -m coverage report
+python -m build
+```
+
+The build produces a source distribution and a wheel in `dist/`. CI tests
+the wheel in a separate environment, checks the installed
+`mcbor-conformance` command and stores both distributions and the coverage
+report as a workflow artifact. The coverage threshold is 85%.
 
 ## Tests and conformance runner
 

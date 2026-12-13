@@ -26,9 +26,10 @@ at `a6be9f36`. Commit IDs refer to the checkouts used in MCBORConformanceTests.
   Python preserves that explicit statement in typed CBOR. TypeScript's
   `src/text/format.ts` writes an explicitly supplied factor. This is a
   difference outside the shared vectors.
-- Equality compares representations. Prefix conversion, dimensional equivalence,
-  calculation of standard uncertainty, private registries and an ASCII formatter
-  remain separate work. Python accepts a maximum of nine significant digits in
+- Equality compares representations. Python supports private registries and
+  explicit SI prefix changes except for Celsius. Dimensional equivalence,
+  calculation of standard uncertainty and an ASCII formatter remain separate
+  work. Python accepts a maximum of nine significant digits in
   the text parser's unit exponent components.
 - The CBOR subset always rejects indefinite lengths, nonpreferred heads,
   nonpreferred bignums and duplicate keys. Map keys must be integers or text.

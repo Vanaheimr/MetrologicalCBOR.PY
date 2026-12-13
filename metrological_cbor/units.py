@@ -3,7 +3,10 @@ from enum import Enum
 
 
 class _Symbol(Enum):
-    def __new__(cls, identifier: int, symbol: str):
+    _symbol: str
+    _value_: int
+
+    def __new__(cls, identifier: int, symbol: str = ""):
         member = object.__new__(cls)
         member._value_ = identifier
         member._symbol = symbol

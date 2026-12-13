@@ -1,7 +1,7 @@
 """Immutable tag 44252 model. All numeric conversions preserve decimal scale."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
 import json
@@ -10,6 +10,7 @@ from .cbor import DEFAULT_LIMITS, DecodeLimits, Tag, decimal_item, decode, encod
 from .documents import load_json
 from .errors import ErrorCode, require
 from .reading import canonical, parse, parts, render, validate_uncertainty
+from .registry import STANDARD_REGISTRY, NamedUnit, PrivateUnit, UnitRegistry
 from .units import Distribution, Prefix, Unit
 
 
@@ -22,11 +23,11 @@ def _decimal(item: Tag | int) -> Decimal:
 
 @dataclass(frozen=True)
 class UnitFactor:
-    unit: Unit
+    unit: NamedUnit
     exponent: int | Fraction = 1
 
     def __post_init__(self):
-        require(isinstance(self.unit, Unit), "expected a Unit", ErrorCode.UNIT)
+        require(isinstance(self.unit, (Unit, PrivateUnit)), "expected a Unit", ErrorCode.UNIT)
         require(type(self.exponent) in (int, Fraction) and self.exponent != 0,
                 "expected a nonzero integer or Fraction", ErrorCode.UNIT)
 
@@ -87,22 +88,26 @@ class Uncertainty:
 class Measurement:
     """An exact reading. Equality includes scale, prefix and uncertainty."""
     value: Decimal | int
-    unit: Unit | tuple[UnitFactor, ...]
+    unit: NamedUnit | tuple[UnitFactor, ...]
     prefix: Prefix = Prefix.None_
     uncertainty: Uncertainty | None = None
+    registry: UnitRegistry = field(default=STANDARD_REGISTRY, kw_only=True, repr=False)
 
     def __post_init__(self):
         object.__setattr__(self, "value", _decimal(decimal_item(self.value)))
         require(isinstance(self.prefix, Prefix), "expected a Prefix", ErrorCode.PREFIX)
-        require(isinstance(self.unit, Unit) or
+        require(isinstance(self.unit, (Unit, PrivateUnit)) or
                 (isinstance(self.unit, tuple) and all(isinstance(f, UnitFactor) for f in self.unit)),
                 "expected a Unit or tuple of UnitFactor", ErrorCode.UNIT)
         require(self.uncertainty is None or isinstance(self.uncertainty, Uncertainty),
                 "expected an Uncertainty", ErrorCode.UNCERTAINTY)
-        canonical(self.to_tag())
+        units = (f.unit for f in self.unit) if isinstance(self.unit, tuple) else (self.unit,)
+        for unit in units:
+            require(self.registry.by_id(unit.value) == unit, "unit does not match registry", ErrorCode.UNIT)
+        canonical(self.to_tag(), registry=self.registry)
 
     def to_tag(self) -> Tag:
-        unit = self.unit.value if isinstance(self.unit, Unit) else [f._wire() for f in self.unit]
+        unit = self.unit.value if isinstance(self.unit, (Unit, PrivateUnit)) else [f._wire() for f in self.unit]
         fields = [decimal_item(self.value), unit]
         if self.prefix.value or self.uncertainty is not None:
             fields.append(self.prefix.value)
@@ -111,43 +116,67 @@ class Measurement:
         return Tag(44252, fields)
 
     @classmethod
-    def from_tag(cls, item: Tag) -> Measurement:
-        fields = canonical(item).value
+    def from_tag(cls, item: Tag, *, registry: UnitRegistry = STANDARD_REGISTRY) -> Measurement:
+        fields = canonical(item, registry=registry).value
         raw = fields[1]
+        unit: NamedUnit | tuple[UnitFactor, ...]
         if isinstance(raw, list):
-            unit = tuple(UnitFactor(Unit(symbol), Fraction(*power) if isinstance(power, list) else power)
+            unit = tuple(UnitFactor(registry.by_id(symbol), Fraction(*power) if isinstance(power, list) else power)
                          for symbol, power in raw)
         else:
-            unit = Unit(raw)
+            unit = registry.by_id(raw)
         return cls(_decimal(fields[0]), unit, Prefix(fields[2]) if len(fields) > 2 else Prefix.None_,
-                   Uncertainty._from_wire(fields[3]) if len(fields) > 3 else None)
+                   Uncertainty._from_wire(fields[3]) if len(fields) > 3 else None, registry=registry)
 
     @classmethod
-    def parse(cls, text: str) -> Measurement:
-        return cls.from_tag(parse(text))
+    def parse(cls, text: str, *, registry: UnitRegistry = STANDARD_REGISTRY) -> Measurement:
+        return cls.from_tag(parse(text, registry=registry), registry=registry)
+
+    def to_text(self) -> str:
+        return render(self.to_tag(), registry=self.registry)
 
     def __str__(self) -> str:
-        return render(self.to_tag())
+        return self.to_text()
+
+    def to_prefix(self, prefix: Prefix) -> Measurement:
+        """Rescale the value and reported magnitude together, without rounding."""
+        require(isinstance(prefix, Prefix), "expected a Prefix", ErrorCode.PREFIX)
+        if prefix == self.prefix:
+            return self
+        units = (f.unit for f in self.unit) if isinstance(self.unit, tuple) else (self.unit,)
+        require(Unit.Celsius not in units, "ambiguous Celsius conversion", ErrorCode.UNIT)
+        shift = self.prefix.value - prefix.value
+
+        def rescale(value: int | Decimal) -> Decimal:
+            sign, digits, exponent = Decimal(value).as_tuple()
+            assert isinstance(exponent, int)
+            return Decimal((sign, digits, exponent + shift))
+
+        uncertainty = self.uncertainty
+        if uncertainty is not None:
+            uncertainty = replace(uncertainty, magnitude=rescale(uncertainty.magnitude))
+        return replace(self, value=rescale(self.value), prefix=prefix, uncertainty=uncertainty)
 
     def __eq__(self, other):
         if not isinstance(other, Measurement):
             return NotImplemented
-        return self.to_tag() == other.to_tag()
+        return self.unit == other.unit and self.to_tag() == other.to_tag()
 
     def to_cbor(self) -> bytes:
         return encode(self.to_tag())
 
     @classmethod
     def from_cbor(cls, data: bytes, *, limits: DecodeLimits = DEFAULT_LIMITS,
-                  deterministic: bool = True) -> Measurement:
-        return cls.from_tag(decode(data, limits=limits, deterministic=deterministic))
+                  deterministic: bool = True, registry: UnitRegistry = STANDARD_REGISTRY) -> Measurement:
+        return cls.from_tag(decode(data, limits=limits, deterministic=deterministic), registry=registry)
 
     def to_json(self) -> str:
         """Return the JSON string literal specified for a tag 44252 value."""
         return json.dumps(str(self), ensure_ascii=False)
 
     @classmethod
-    def from_json(cls, text: str, *, limits: DecodeLimits = DEFAULT_LIMITS) -> Measurement:
+    def from_json(cls, text: str, *, limits: DecodeLimits = DEFAULT_LIMITS,
+                  registry: UnitRegistry = STANDARD_REGISTRY) -> Measurement:
         value = load_json(text, auto=False, limits=limits)
         require(isinstance(value, str), "expected a JSON string", ErrorCode.JSON)
-        return cls.parse(value)
+        return cls.parse(value, registry=registry)

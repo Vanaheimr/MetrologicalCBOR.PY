@@ -8,6 +8,7 @@ from uuid import UUID
 
 from .cbor import DEFAULT_LIMITS, DecodeLimits, Tag, decimal_item, encode
 from .errors import ErrorCode, Rejected, require
+from .registry import STANDARD_REGISTRY, UnitRegistry
 from .reading import digits, number, parse, render
 
 
@@ -26,7 +27,7 @@ def epoch(seconds):
     return instant.isoformat(timespec="milliseconds") + "Z"
 
 
-def to_json(item):
+def to_json(item, *, registry: UnitRegistry = STANDARD_REGISTRY) -> str:
     if isinstance(item, Decimal):
         return digits(decimal_item(item), document=True)
     if isinstance(item, Tag):
@@ -34,22 +35,22 @@ def to_json(item):
         if tag == 4:
             return digits(item, document=True)
         if tag == 44252:
-            return to_json(render(item))
+            return to_json(render(item, registry=registry))
         if tag == 55799:
-            return to_json(value)
+            return to_json(value, registry=registry)
         if tag == 1:
             return to_json(epoch(value))
         if tag == 37 and isinstance(value, bytes) and len(value) == 16:
             return to_json(str(UUID(bytes=value)))
         require(tag in (0, 32, 33, 34, 36) and isinstance(value, str), "unsupported tag", ErrorCode.JSON)
-        return to_json(value)
+        return to_json(value, registry=registry)
     if isinstance(item, bytes):
         return to_json(base64.urlsafe_b64encode(item).decode().rstrip("="))
     if isinstance(item, list):
-        return "[" + ",".join(map(to_json, item)) + "]"
+        return "[" + ",".join(to_json(v, registry=registry) for v in item) + "]"
     if isinstance(item, dict):
         require(all(isinstance(key, str) for key in item), "non-text JSON key", ErrorCode.JSON)
-        return "{" + ",".join(to_json(k) + ":" + to_json(v) for k, v in item.items()) + "}"
+        return "{" + ",".join(to_json(k) + ":" + to_json(v, registry=registry) for k, v in item.items()) + "}"
     require(not isinstance(item, float) or math.isfinite(item), "non-finite float", ErrorCode.JSON)
     return json.dumps(item, ensure_ascii=False)
 
@@ -70,7 +71,7 @@ def _byte_length(text):
         raise Rejected("unpaired surrogate", ErrorCode.UTF8) from exc
 
 
-def load_json(text, *, auto: bool, limits: DecodeLimits):
+def load_json(text, *, auto: bool, limits: DecodeLimits, registry: UnitRegistry = STANDARD_REGISTRY):
     require(isinstance(limits, DecodeLimits), "expected DecodeLimits", ErrorCode.CONFIG)
     require(isinstance(text, (str, bytes, bytearray)), "expected JSON text", ErrorCode.JSON)
     if limits.max_input_bytes is not None:
@@ -93,7 +94,7 @@ def load_json(text, *, auto: bool, limits: DecodeLimits):
             require(_byte_length(item) <= limits.max_string_bytes, "JSON string limit", ErrorCode.STRING)
             if auto and not key:
                 try:
-                    return parse(item)
+                    return parse(item, registry=registry)
                 except Rejected:
                     pass
         return item
@@ -111,6 +112,7 @@ def load_json(text, *, auto: bool, limits: DecodeLimits):
         raise Rejected("malformed JSON", ErrorCode.JSON) from exc
 
 
-def from_json(text, auto=True, *, limits: DecodeLimits = DEFAULT_LIMITS):
+def from_json(text: str | bytes, auto: bool = True, *, limits: DecodeLimits = DEFAULT_LIMITS,
+              registry: UnitRegistry = STANDARD_REGISTRY) -> bytes:
     """Convert JSON text to CBOR. Only the input byte cap precedes json.loads."""
-    return encode(load_json(text, auto=auto, limits=limits))
+    return encode(load_json(text, auto=auto, limits=limits, registry=registry))

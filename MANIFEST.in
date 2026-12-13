@@ -1,0 +1,4 @@
+include docs/compatibility.md
+recursive-include checks *.py
+recursive-include tests *.py
+recursive-include properties *.py

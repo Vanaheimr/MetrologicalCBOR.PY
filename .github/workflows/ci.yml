@@ -50,3 +50,38 @@ jobs:
         run: python -m unittest discover -s checks -p test_annex.py -v
         env:
           MCBOR_VECTORS: specification/MetrologicalCBOR/test-vectors
+
+  package:
+    name: Properties, coverage and installed wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -m pip install '.[test]' build mypy
+      - run: python -m mypy metrological_cbor
+      - name: Measure unit and property tests
+        run: |
+          python -m coverage run -m unittest discover -s tests
+          python -m coverage run --append -m unittest discover -s properties
+          python -m coverage report
+          python -m coverage xml
+      - name: Build sdist and wheel, then test in a clean environment
+        run: |
+          python -m build
+          python -m venv "$RUNNER_TEMP/wheel"
+          "$RUNNER_TEMP/wheel/bin/python" -m pip install --no-index --no-deps dist/*.whl
+          "$RUNNER_TEMP/wheel/bin/python" -I checks/installed.py
+          "$RUNNER_TEMP/wheel/bin/mcbor-conformance" --help
+          "$RUNNER_TEMP/wheel/bin/python" -I -m unittest discover -s tests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-distributions-and-coverage
+          path: |
+            dist/*
+            coverage.xml
+          if-no-files-found: error

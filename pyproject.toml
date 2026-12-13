@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "metrological-cbor"
+version = "0.1.0"
+description = "Exact measurement values, units and uncertainty in Metrological CBOR (tag 44252)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: OS Independent",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/Vanaheimr/MetrologicalCBOR.PY"
+Issues = "https://github.com/Vanaheimr/MetrologicalCBOR.PY/issues"
+
+[project.scripts]
+mcbor-conformance = "metrological_cbor.runner:main"
+
+[project.optional-dependencies]
+test = ["hypothesis>=6.100", "coverage[toml]>=7.6"]
+
+[tool.setuptools]
+packages = ["metrological_cbor"]
+
+[tool.setuptools.package-data]
+metrological_cbor = ["py.typed"]
+
+[tool.coverage.run]
+branch = true
+source = ["metrological_cbor"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 85

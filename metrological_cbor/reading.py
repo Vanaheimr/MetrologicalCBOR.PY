@@ -4,7 +4,8 @@ import re
 
 from .cbor import MANTISSA_BOUND, MAX_DIGITS, MAX_EXPONENT, Tag
 from .errors import ErrorCode, Rejected, require
-from .units import DIST, IDS, PREFIX, SYMBOLS
+from .registry import STANDARD_REGISTRY, UnitRegistry
+from .units import DIST, PREFIX
 
 FIELDS = ["", "magnitude", "k", "p", "dist", "ν"]
 NUM = r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
@@ -50,16 +51,15 @@ def digits(value, document=False):
     return ("-" if n < 0 else "") + raw[:exp] + "." + raw[exp:]
 
 
-def named(unit):
+def named(unit, registry: UnitRegistry):
     if isinstance(unit, str):
-        unit = IDS.get(unit)
-    require(type(unit) is int and unit in SYMBOLS, "unknown unit", ErrorCode.UNIT)
-    return unit
+        return registry.by_symbol(unit).value
+    return registry.by_id(unit).value
 
 
-def canonical_unit(unit):
+def canonical_unit(unit, registry: UnitRegistry):
     if not isinstance(unit, list):
-        return named(unit)
+        return named(unit, registry)
     require(unit, "empty product", ErrorCode.UNIT)
     factors = []
     for factor in unit:
@@ -71,12 +71,12 @@ def canonical_unit(unit):
             require(n and d > 1 and math.gcd(n, d) == 1, "noncanonical rational", ErrorCode.UNIT)
         else:
             require(type(power) is int and power, "invalid power", ErrorCode.UNIT)
-        factors.append([named(symbol), power])
+        factors.append([named(symbol, registry), power])
     require(len(factors) != 1 or factors[0][1] != 1, "redundant unit product", ErrorCode.UNIT)
     return factors
 
 
-def canonical(item):
+def canonical(item: Tag, *, registry: UnitRegistry = STANDARD_REGISTRY) -> Tag:
     require(isinstance(item, Tag) and item.number == 44252, "expected tag 44252", ErrorCode.READING)
     a = item.value
     require(isinstance(a, list) and 2 <= len(a) <= 4, "wrong reading arity", ErrorCode.READING)
@@ -85,7 +85,7 @@ def canonical(item):
     checked_parts(a[0])
     if len(a) == 4:
         validate_uncertainty(a[3])
-    return Tag(44252, [a[0], canonical_unit(a[1]), *a[2:]])
+    return Tag(44252, [a[0], canonical_unit(a[1], registry), *a[2:]])
 
 
 def checked_parts(value):
@@ -110,22 +110,23 @@ def validate_uncertainty(item):
 
 
 
-def split_symbol(symbol):
-    if symbol in IDS:
-        return IDS[symbol], 0
+def split_symbol(symbol, registry: UnitRegistry):
+    identifier = registry.find_id(symbol)
+    if identifier is not None:
+        return identifier, 0
     for exp, token in sorted(PREFIX.items(), key=lambda pair: -len(pair[1])):
         if token and symbol.startswith(token):
-            unit = IDS.get(symbol[len(token):])
+            unit = registry.find_id(symbol[len(token):])
             if unit and unit not in (140, 141):
                 return unit, exp
     raise Rejected("unknown symbol", ErrorCode.UNIT)
 
 
-def unit_text(unit, prefix):
+def unit_text(unit, prefix, registry: UnitRegistry):
     factors = unit if isinstance(unit, list) else [[unit, 1]]
     tokens = []
     for symbol, exponent in factors:
-        token = SYMBOLS[symbol]
+        token = registry.by_id(symbol).symbol
         if isinstance(exponent, list):
             token += f"^{exponent[0]}/{exponent[1]}"
         elif exponent != 1:
@@ -134,8 +135,8 @@ def unit_text(unit, prefix):
     scale = ""
     if prefix:
         symbol, power = factors[0]
-        candidate = PREFIX[prefix] + SYMBOLS[symbol]
-        if power == 1 and symbol not in (140, 141) and split_symbol(candidate) == (symbol, prefix):
+        candidate = PREFIX[prefix] + registry.by_id(symbol).symbol
+        if power == 1 and symbol not in (140, 141) and split_symbol(candidate, registry) == (symbol, prefix):
             tokens[0] = candidate
         else:
             scale = f"×10^{prefix}"
@@ -147,8 +148,8 @@ def _is_one(value):
     return n == 10**(-exp)
 
 
-def render(item):
-    a = canonical(item).value
+def render(item: Tag, *, registry: UnitRegistry = STANDARD_REGISTRY) -> str:
+    a = canonical(item, registry=registry).value
     text = digits(a[0])
     tail = ""
     if len(a) == 4:
@@ -159,10 +160,10 @@ def render(item):
             if key == 2 and _is_one(v):
                 continue
             tail += f", {FIELDS[key]}=" + (DIST[v] if key == 4 else digits(v))
-    return text + unit_text(a[1], a[2] if len(a) > 2 else 0) + tail
+    return text + unit_text(a[1], a[2] if len(a) > 2 else 0, registry) + tail
 
 
-def parse(text):
+def parse(text: str, *, registry: UnitRegistry = STANDARD_REGISTRY) -> Tag:
     require(isinstance(text, str), "expected reading text", ErrorCode.TEXT)
     text = text.strip().replace("μ", "µ").replace("Ω", "Ω")
     text = re.sub(r"(?<=10)([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)", lambda m: "^" + m[1].translate(SUP), text)
@@ -170,16 +171,17 @@ def parse(text):
     match = re.fullmatch(
         rf"(?:({NUM})|\(\s*({NUM})\s*(?:±|\+/?-)\s*({NUM})\s*\))"
         r"(?:[×*x]10\^(-?[0-9]+))?\s+(.+)", main)
-    require(match, "invalid reading syntax", ErrorCode.TEXT)
+    if match is None:
+        raise Rejected("invalid reading syntax", ErrorCode.TEXT)
     value = number(match[1] or match[2])
     prefix = small(match[4] or "0")
-    factors = []
+    factors: list[list] = []
     for token in re.split(r"\s*[·*]\s*", match[5]):
-        if token not in IDS:
+        if registry.find_id(token) is None:
             token = re.sub(r"([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)$", lambda m: "^" + m[1].translate(SUP), token)
         symbol, caret, power = token.partition("^")
-        unit, folded = split_symbol(symbol)
-        exponent = 1
+        unit, folded = split_symbol(symbol, registry)
+        exponent: int | list[int] = 1
         if caret:
             require(re.fullmatch(r"-?[0-9]+(?:/[0-9]+)?", power), "invalid unit power", ErrorCode.UNIT)
             exponent = [small(x) for x in power.split("/")] if "/" in power else small(power)
@@ -207,4 +209,4 @@ def parse(text):
         if 2 in fields and _is_one(fields[2]):
             del fields[2]
         a.append(fields if len(fields) > 1 else fields[1])
-    return canonical(Tag(44252, a))
+    return canonical(Tag(44252, a), registry=registry)
