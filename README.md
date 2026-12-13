@@ -10,6 +10,27 @@ measurement and JSON profiles of [MCBORConformanceTests](https://github.com/Vana
 Requires Python 3.10 or later and uses only the standard library.
 The bounded CBOR subset covers the supported profiles. COSE and X.509 are out of scope.
 
+[Quick start](#quick-start) · [API reference](docs/api.md) ·
+[Metering documents](#metering-documents) · [Diagnostics](#decoding-and-diagnostics) ·
+[Benchmarks](#runtime-and-memory-benchmarks) · [Testing](#building-and-testing)
+
+## Choosing an API
+
+| What you have | What to call | What you get |
+|---|---|---|
+| Plain measurement text such as `1.10 kWh` | `Measurement.parse(text)` | An immutable reading with its original decimal scale |
+| One reading as a quoted JSON string | `Measurement.from_json(text)` | A validated reading |
+| A nested JSON record | `Document.from_json(text)` | An editable tree at `.data` with typed readings |
+| JSON that just needs encoding | `from_json(text)` | CBOR bytes without a typed document |
+| A single binary reading | `Measurement.from_cbor(data)` | A validated tag 44252 reading |
+| A binary record | `Document.from_cbor(data)` | A document with nested readings and decimals |
+| CBOR fields to inspect | `decode(data)` | Wire values including `Tag` objects |
+
+Use the [complete API reference](docs/api.md) for arguments, return types,
+registry rules, error codes and the differences between typed and wire values.
+The [implementation comparison](docs/compatibility.md) describes the common
+range for interoperation with TypeScript and C#.
+
 ## Quick start
 
 Install from a checkout in a virtual environment. Each Python example below
@@ -20,6 +41,10 @@ git clone https://github.com/Vanaheimr/MetrologicalCBOR.PY.git
 cd MetrologicalCBOR.PY
 python -m pip install .
 ```
+
+To build a wheel for another machine, see [Building and testing](#building-and-testing).
+After installation, run the examples from outside the checkout to exercise
+the installed package. The library imports as `metrological_cbor`.
 
 ### Read a meter value and send it as CBOR
 
@@ -327,6 +352,84 @@ assert render(tag) == "5 A"
 assert Measurement.from_tag(tag).to_tag() == tag
 ```
 
+### Understand a measurement on the wire
+
+The eleven bytes of `1.10 kWh` separate the displayed number from its unit
+and prefix. The decimal exponent records two decimal places. The prefix
+exponent applies to the whole quantity.
+
+| Bytes | Meaning |
+|---|---|
+| `d9 ac dc` | Metrological CBOR tag 44252 |
+| `83` | Three fields follow |
+| `c4 82 21 18 6e` | Decimal tag 4 with exponent −2 and mantissa 110 |
+| `02` | Unit ID 2, watt-hour |
+| `03` | SI exponent 3, kilo |
+
+```python
+from metrological_cbor import Tag, decode, render
+
+data = bytes.fromhex("d9acdc83c48221186e0203")
+reading = decode(data, deterministic=True)
+assert reading == Tag(44252, [Tag(4, [-2, 110]), 2, 3])
+assert render(reading) == "1.10 kWh"
+```
+
+Keep the original bytes if they are covered by a signature. A symbolic unit
+can become a numeric ID when converted through the measurement model.
+
+## Runtime and memory benchmarks
+
+Run these commands from the repository root with Python 3.10 or later.
+The benchmark suite uses only the standard library.
+
+```sh
+python -m benchmarks --quick
+python -m benchmarks
+python -m benchmarks --output-dir local-results
+```
+
+The short run covers 20 operations. The full run adds JSON conversion in
+both directions for arrays of 100,000 readings. The default output directory
+is `benchmarks/results/`. Open `quick.md` or `full.md` for the table and
+`quick.json` or `full.json` for raw samples and environment metadata.
+
+### What the suite measures
+
+| Case | Work per call |
+|---|---|
+| `energy`, `uncertainty`, `product`, `bignum` | Encode, decode, parse or format one reading. Cases include a GUM statement, a fractional power and a 1,000-digit mantissa. |
+| `json/encode/N` | Convert a compact JSON array of N measurement strings to CBOR with automatic recognition. |
+| `json/decode/N` | Decode CBOR and render the array as JSON text. |
+| `document/encode/1000` | Encode an already constructed typed document. |
+| `document/decode/1000` | Decode into a typed document with 1,000 measurements and deterministic checks. |
+
+Each operation runs once for validation and warm-up. The full run times
+seven batches with `perf_counter_ns`. A batch contains 1,000 single-reading
+calls, 100 bignum calls or one document call. The short run uses three
+batches with at most ten calls each. Median and nearest-rank P95 refer to
+the mean time per call in each batch. With seven batches P95 is the slowest
+batch average. Throughput divides the reading count by the median time.
+
+A separate call runs under `tracemalloc` after garbage collection. **Live
+bytes** include the result still held at the end of the call. **Peak bytes**
+include temporary allocations during that call. Neither metric includes
+prebuilt inputs or measures total process RSS. Compare runs using the same
+Python build and hardware under similar load. Timing is informational.
+
+### Example measurements
+
+The following local run used CPython 3.14.5 on Windows 11 x64. These numbers
+illustrate the size of the workloads and vary with the environment.
+
+| Operation | CBOR bytes | Median per call | Readings/s | Peak traced memory |
+|---|---:|---:|---:|---:|
+| Encode one energy reading | 14 | 0.019 ms | 52,463 | 1.67 KiB |
+| JSON → CBOR, 1,000 readings | 12,687 | 52.66 ms | 18,989 | 547 KiB |
+| CBOR → JSON, 1,000 readings | 12,687 | 43.12 ms | 23,190 | 492 KiB |
+| JSON → CBOR, 100,000 readings | 1,398,689 | 4.14 s | 24,129 | 53.12 MiB |
+| CBOR → JSON, 100,000 readings | 1,398,689 | 2.86 s | 34,953 | 47.86 MiB |
+
 ## Building and testing
 
 Install the optional test tools, run the generated properties and collect
@@ -338,6 +441,7 @@ python -m mypy metrological_cbor
 python -m coverage run -m unittest discover -s tests
 python -m coverage run --append -m unittest discover -s properties
 python -m coverage report
+python -m unittest discover -s checks -p test_development.py -v
 python -m build
 ```
 
@@ -366,10 +470,14 @@ python -m metrological_cbor.runner --protocol 1 results.json path/to/values.json
 CI runs on pushes to `master`, pull requests and manual dispatch. Linux runs
 Python 3.10 through 3.14. Windows and macOS run Python 3.14. The Linux 3.14
 job also checks the CLI against the [pinned specification annex](https://github.com/OpenChargingTechnology/Whitepapers/tree/3045decf2ac8b00ec82d073d0498c5e8b9a0686e/MetrologicalCBOR/test-vectors).
+The package job checks public API coverage in the reference, runs the
+Python examples independently and uploads the short benchmark reports.
 
 Nightly runs at 03:37 UTC and on manual dispatch. It tests the latest stable
 Python on all three platforms against the current annex on `master` and
 generates 5,000 readings to check CBOR, text and JSON round trips.
+The Linux job also publishes the full benchmark table in the run summary
+and the two reports in the `python-benchmarks` artifact.
 To reproduce a run, use the same specification revision and set
 `MCBOR_SEED` to the GitHub Actions run ID.
 

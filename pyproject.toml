@@ -18,6 +18,7 @@ classifiers = [
 ]
 
 [project.urls]
+Documentation = "https://github.com/Vanaheimr/MetrologicalCBOR.PY/blob/master/docs/api.md"
 Repository = "https://github.com/Vanaheimr/MetrologicalCBOR.PY"
 Issues = "https://github.com/Vanaheimr/MetrologicalCBOR.PY/issues"
 

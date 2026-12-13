@@ -38,3 +38,14 @@ jobs:
         env:
           MCBOR_VECTORS: specification/MetrologicalCBOR/test-vectors
           MCBOR_SEED: ${{ github.run_id }}
+      - name: Benchmark runtime and peak allocations
+        if: runner.os == 'Linux'
+        run: |
+          python -m benchmarks
+          cat benchmarks/results/full.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: python-benchmarks
+          path: benchmarks/results/full.*
+          if-no-files-found: error

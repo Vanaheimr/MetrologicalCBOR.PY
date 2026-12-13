@@ -10,3 +10,4 @@ coverage.xml
 htmlcov/
 .hypothesis/
 .mypy_cache/
+benchmarks/results/
