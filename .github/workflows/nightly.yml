@@ -1,0 +1,40 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Latest Python on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+          check-latest: true
+      - uses: actions/checkout@v7
+        with:
+          repository: OpenChargingTechnology/Whitepapers
+          ref: master
+          path: specification
+          sparse-checkout: MetrologicalCBOR/test-vectors
+          persist-credentials: false
+      - run: python -m unittest discover -s tests -v
+      - name: Check the current annex and generated round trips
+        run: python -m unittest discover -s checks -v
+        env:
+          MCBOR_VECTORS: specification/MetrologicalCBOR/test-vectors
+          MCBOR_SEED: ${{ github.run_id }}

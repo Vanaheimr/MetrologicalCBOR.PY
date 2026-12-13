@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Python ${{ matrix.python }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        include:
+          - os: windows-latest
+            python: '3.14'
+          - os: macos-latest
+            python: '3.14'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - name: Fetch the pinned specification annex
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        uses: actions/checkout@v7
+        with:
+          repository: OpenChargingTechnology/Whitepapers
+          ref: 3045decf2ac8b00ec82d073d0498c5e8b9a0686e
+          path: specification
+          sparse-checkout: MetrologicalCBOR/test-vectors
+          persist-credentials: false
+      - name: Check the published vectors
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: python -m unittest discover -s checks -p test_annex.py -v
+        env:
+          MCBOR_VECTORS: specification/MetrologicalCBOR/test-vectors
