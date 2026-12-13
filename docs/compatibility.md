@@ -23,9 +23,10 @@ at `a6be9f36`. Commit IDs refer to the checkouts used in MCBORConformanceTests.
 
 - Preserve the original bytes for signed data. Numeric IDs replace symbolic aliases on re-encoding.
   The text mapping omits a coverage factor equal to one, including `1.00`.
-  Python preserves that explicit statement in typed CBOR. TypeScript's
-  `src/text/format.ts` writes an explicitly supplied factor. This is a
-  difference outside the shared vectors.
+  The TypeScript checkout reviewed above used to print the explicit factor.
+  The shared coverage-factor tests now require the short text in all three
+  languages. Python and TypeScript preserve explicit unity in typed CBOR.
+  Styx re-encodes the implicit default.
 - Equality compares representations. Python supports private registries and
   explicit SI prefix changes except for Celsius. Dimensional equivalence,
   calculation of standard uncertainty and an ASCII formatter remain separate

@@ -48,6 +48,16 @@ class ModelTests(unittest.TestCase):
                 Measurement(value, Unit.Volt)
             self.assertEqual(caught.exception.code, code)
 
+    def test_explicit_unity_is_only_implicit_in_text(self):
+        for factor, suffix in (("1", "01"), ("1.0", "C482200A"), ("1.00", "C482211864")):
+            with self.subTest(factor=factor):
+                raw = bytes.fromhex("D9ACDC84050500A2010102" + suffix)
+                value = Measurement.from_cbor(raw)
+                self.assertEqual(value.to_cbor(), raw)
+                self.assertEqual(str(value), "(5 ±1) V")
+                parsed = Measurement.parse("(5 ±1) V, k=" + factor)
+                self.assertEqual(parsed.to_cbor(), bytes.fromhex("D9ACDC8405050001"))
+
     def test_uncertainty(self):
         uncertainty = Uncertainty(Decimal("0.12"), 2, Decimal("0.95"), Distribution.Normal, 45)
         m = Measurement(Decimal("230.00"), Unit.Volt, uncertainty=uncertainty)

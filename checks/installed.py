@@ -5,9 +5,10 @@ from pathlib import Path
 import sys
 
 from metrological_cbor import Document, Measurement, UnitRegistry
-
+from metrological_cbor.runner import record
 
 package = distribution("metrological-cbor")
+assert record([])["version"] == package.version
 assert package.locate_file("").resolve().is_relative_to(Path(sys.prefix).resolve())
 assert files("metrological_cbor").joinpath("py.typed").is_file()
 assert all("extra ==" in dep for dep in package.requires or [])

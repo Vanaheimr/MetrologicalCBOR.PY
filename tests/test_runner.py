@@ -1,11 +1,13 @@
 """Regression coverage for the CLI shipped in the wheel."""
 import json
+import platform
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+from metrological_cbor._version import __version__
 from metrological_cbor.runner import main, record
 
 
@@ -37,6 +39,8 @@ class RunnerTests(unittest.TestCase):
             result = json.loads(output.read_text(encoding="utf-8"))
             self.assertRaises(ValueError, record, [Path(paths[0])] * 2)
         self.assertEqual(result["protocolVersion"], 1)
+        self.assertEqual(result["version"], __version__)
+        self.assertEqual(result["runtime"], platform.python_version())
         self.assertEqual(len(result["inputSha256"]), len(suites))
         checks = result["results"]
         self.assertEqual(checks["values:test"]["parse:0"]["hex"], value)

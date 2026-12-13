@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import platform
 
+from ._version import __version__
 from .cbor import decode, encode
 from .errors import Rejected
 from .reading import canonical, parse, render
@@ -38,7 +39,7 @@ def convert(text, auto=True):
 
 def observe(suite, case):
     results = {}
-    if suite == "values":
+    if suite in ("values", "coverage-factors"):
         reading = canonical(decode(bytes.fromhex(case["hex"]), deterministic=True))
         results.update(decode=ok(), reencode=encoded(encode(reading)), format=ok(text=render(reading)))
         if "text" in case:
@@ -89,7 +90,7 @@ def record(paths):
             except Exception as exc:
                 results[key] = {"runner": dict(status="error", message=f"{type(exc).__name__}: {exc}")}
     return dict(protocolVersion=1, runner="python", implementation="Python mCBOR",
-                version="1.0 (Python " + platform.python_version() + ")", inputSha256=hashes, results=results)
+                version=__version__, runtime=platform.python_version(), inputSha256=hashes, results=results)
 
 
 def main():

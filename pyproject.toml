@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metrological-cbor"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Exact measurement values, units and uncertainty in Metrological CBOR (tag 44252)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -30,6 +30,9 @@ test = ["hypothesis>=6.100", "coverage[toml]>=7.6"]
 
 [tool.setuptools]
 packages = ["metrological_cbor"]
+
+[tool.setuptools.dynamic]
+version = {attr = "metrological_cbor._version.__version__"}
 
 [tool.setuptools.package-data]
 metrological_cbor = ["py.typed"]

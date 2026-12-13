@@ -469,6 +469,10 @@ vector files. The conformance suite judges the resulting observations.
 python -m metrological_cbor.runner --protocol 1 results.json path/to/values.json
 ```
 
+The recording distinguishes the package `version` from the Python `runtime`
+and the runner's `protocolVersion`. The package and the runner read the
+same version from `metrological_cbor/_version.py`.
+
 ## Continuous integration
 
 CI runs on pushes to `master`, pull requests and manual dispatch. Linux runs
