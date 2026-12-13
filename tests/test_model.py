@@ -24,8 +24,15 @@ class ModelTests(unittest.TestCase):
         with localcontext() as context:
             context.prec = 2
             context.traps[Inexact] = True
-            for text in ("-123456789012345678901234.56700", "0.000", "9" * 1000, "0." + "0"*9999 + "1"):
-                m = Measurement(Decimal(text), Unit.Volt)
+            # Pure Python decimal parses a long fixed-point input through int().
+            # Keep the coefficient small and check the full fixed-point output.
+            for literal, text in (
+                ("-123456789012345678901234.56700", "-123456789012345678901234.56700"),
+                ("0.000", "0.000"),
+                ("9" * 1000, "9" * 1000),
+                ("1E-10000", "0." + "0" * 9999 + "1"),
+            ):
+                m = Measurement(Decimal(literal), Unit.Volt)
                 self.assertEqual(str(Measurement.from_cbor(m.to_cbor())), text + " V")
                 self.assertEqual(to_json(decode(encode(m.value))), text)
             self.assertEqual(encode(Decimal("1E+3")), encode(1000))
