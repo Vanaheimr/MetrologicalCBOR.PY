@@ -10,6 +10,10 @@ measurement and JSON profiles of [MCBORConformanceTests](https://github.com/Vana
 Requires Python 3.10 or later and uses only the standard library.
 The bounded CBOR subset covers the supported profiles. COSE and X.509 are out of scope.
 
+The [Metrological CBOR specification](https://github.com/OpenChargingTechnology/Whitepapers/tree/master/MetrologicalCBOR) defines the shared test vectors.
+The suite compares this package with [Styx](https://github.com/Vanaheimr/Styx) (C#) and
+[MetrologicalCBOR.TS](https://github.com/Vanaheimr/MetrologicalCBOR.TS) for measurements and JSON. [COSE.TS](https://github.com/Vanaheimr/COSE.TS) and Styx cover signed messages.
+
 [Quick start](#quick-start) · [API reference](docs/api.md) ·
 [Metering documents](#metering-documents) · [Diagnostics](#decoding-and-diagnostics) ·
 [Benchmarks](#runtime-and-memory-benchmarks) · [Testing](#building-and-testing)
