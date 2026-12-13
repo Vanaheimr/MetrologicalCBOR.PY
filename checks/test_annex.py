@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from metrological_cbor import Measurement, Rejected
+
 
 class Annex(unittest.TestCase):
     def cases(self, suite):
@@ -40,9 +42,13 @@ class Annex(unittest.TestCase):
         for case, checks in self.cases("values"):
             with self.subTest(case=case["id"]):
                 expected = case.get("canonicalHex", case["hex"])
+                reading = Measurement.from_cbor(bytes.fromhex(case["hex"]))
+                self.assertEqual(reading.to_cbor(), bytes.fromhex(expected))
                 self.assertEqual(checks["decode"]["status"], "ok")
                 self.assertEqual(checks["reencode"]["hex"], expected)
                 if "text" in case:
+                    self.assertEqual(str(reading), case["text"])
+                    self.assertEqual(Measurement.parse(case["text"]).to_cbor(), bytes.fromhex(expected))
                     self.assertEqual(checks["format"]["text"], case["text"])
                     self.assertEqual(checks["parse"]["hex"], expected)
                 for i, entry in enumerate(case.get("parseTexts", [])):
@@ -58,6 +64,11 @@ class Annex(unittest.TestCase):
                 phase = "decode" if "hex" in case else "parse"
                 if case.get("expect") != "survey":
                     self.refused(checks[phase], phase)
+                    with self.assertRaises(Rejected):
+                        if phase == "decode":
+                            Measurement.from_cbor(bytes.fromhex(case["hex"]))
+                        else:
+                            Measurement.parse(case["text"])
 
     def test_documents(self):
         for case, checks in self.cases("documents"):

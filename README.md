@@ -10,6 +10,79 @@ measurement and JSON profiles of [MCBORConformanceTests](https://github.com/Vana
 Requires Python 3.10 or later and uses only the standard library.
 The bounded CBOR subset covers the supported profiles. COSE and X.509 are out of scope.
 
+## Working with measurements
+
+```python
+from decimal import Decimal
+from metrological_cbor import Measurement, Prefix, Uncertainty, Unit
+
+energy = Measurement(Decimal("1.10"), Unit.WattHour, Prefix.Kilo)
+assert str(energy) == "1.10 kWh"
+assert energy.to_cbor().hex() == "d9acdc83c48221186e0203"
+assert Measurement.from_cbor(energy.to_cbor()) == energy
+assert Measurement.parse("1.1 kWh") != energy
+
+voltage = Measurement(Decimal("230.00"), Unit.Volt,
+                      uncertainty=Uncertainty(Decimal("0.12"), coverage_factor=2))
+assert voltage.to_json() == '"(230.00 ±0.12) V, k=2"'
+assert Measurement.from_json(voltage.to_json()) == voltage
+```
+
+Construct a `Decimal` from the original text to keep its resolution.
+The model accepts integers and finite decimals, rejects floats and booleans,
+and preserves fractional zeros independently of the active decimal context.
+Nonnegative exponents become integers. CBOR does not retain the sign of zero.
+Equality compares the representation, including scale and uncertainty.
+
+```python
+from fractions import Fraction
+from metrological_cbor import UnitFactor
+
+toughness = Measurement(Decimal("12.30"),
+                        (UnitFactor(Unit.Pascal), UnitFactor(Unit.Meter, Fraction(1, 2))))
+assert str(toughness) == "12.30 Pa·m^1/2"
+```
+
+## Decoding and diagnostics
+
+```python
+from metrological_cbor import DecodeLimits, ErrorCode, Rejected
+
+try:
+    Measurement.from_cbor(energy.to_cbor(), limits=DecodeLimits(max_input_bytes=8))
+except Rejected as error:
+    assert error.code == ErrorCode.INPUT
+    assert error.offset == 0
+```
+
+`Measurement.from_cbor` checks deterministic encoding by default.
+`decode` keeps its original default of `deterministic=False`.
+Both accept `limits=`. Use `Rejected.code` for branching and `str(error)`
+for diagnostics. `offset` is a zero-based byte position for CBOR reader
+errors and otherwise may be `None`.
+
+| Limit | Inclusive default |
+|---|---:|
+| `max_input_bytes` | None |
+| `max_depth` | 64, root at 0 |
+| `max_items` | 1,000,000 including the root and map keys |
+| `max_string_bytes` | 16,777,216 per byte or UTF-8 string |
+| `max_array_items` | 1,000,000 per array |
+| `max_map_pairs` | 1,000,000 per map |
+| `max_bignum_bytes` | 416 per CBOR bignum |
+
+`from_json` and `Measurement.from_json` also accept `limits=`. Set
+`max_input_bytes` to cap input before the standard JSON parser runs.
+Structural limits apply to its parsed tree. The bignum limit is CBOR-only.
+
+See the [implementation comparison](docs/compatibility.md) for scope and known differences.
+
+## Low-level API
+
+Use `Measurement.from_tag` and `measurement.to_tag()` to cross between the
+typed model and the original API. Generic `decode` returns the wire model,
+including tag 4 for decimal fractions. Generic `encode` accepts `Decimal`.
+
 ```python
 from metrological_cbor import decode, encode, parse, render
 

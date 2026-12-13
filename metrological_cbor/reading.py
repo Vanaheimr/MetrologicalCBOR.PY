@@ -1,18 +1,11 @@
 """Tag 44252 model and metrological-text grammar, implemented from sections 3 and 4."""
 import math
 import re
-from .cbor import Tag, require, Rejected
 
-SYMBOLS = dict(enumerate(
-    "1 Wh W A V % °C s Hz var VA Ah varh Ω m g K h min J Pa bit/s S mol cd N C F Wb T H lm lx Bq Gy Sv kat rad sr".split(), 1))
-SYMBOLS.update(dict(enumerate("d ° l t ‰ ppm".split(), 60)))
-SYMBOLS.update({120: "bit", 121: "B", 122: "B/s", 140: "m²", 141: "m³"})
-IDS = {v: k for k, v in SYMBOLS.items()}
-IDS.update(Metre=15, Ohm=14, Cel=7, deg=61, L=62, Liter=62, one=1, bps=22, m2=140, m3=141)
-IDS.update({"/": 1})
-PREFIX = dict(zip([*range(-30, 0, 3), -2, -1, 0, 1, 2, *range(3, 31, 3)],
-                  [*"qryzafpnµmcd", "", "da", *"hkMGTPEZYRQ"], strict=True))
-DIST = ["", "normal", "rectangular", "triangular", "u-shaped", "student-t"]
+from .cbor import MANTISSA_BOUND, MAX_DIGITS, MAX_EXPONENT, Tag
+from .errors import ErrorCode, Rejected, require
+from .units import DIST, IDS, PREFIX, SYMBOLS
+
 FIELDS = ["", "magnitude", "k", "p", "dist", "ν"]
 NUM = r"[+-]?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
 SUP = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
@@ -20,18 +13,18 @@ SUP = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
 
 def small(text):
     digits = text.lstrip("+-").lstrip("0") or "0"
-    require(len(digits) <= 9, "exponent limit")
+    require(len(digits) <= 9, "exponent limit", ErrorCode.EXPONENT)
     return int(digits) * (-1 if text.startswith("-") else 1)
 
 
-def number(text, limit=10000):
-    require(re.fullmatch(NUM, text), "invalid number")
+def number(text, limit=MAX_EXPONENT):
+    require(re.fullmatch(NUM, text), "invalid number", ErrorCode.NUMBER)
     base, _, power = text.lower().partition("e")
     whole, _, fraction = base.lstrip("+-").partition(".")
     digits = (whole + fraction).lstrip("0") or "0"
     exp = small(power or "0") - len(fraction)
-    require(abs(exp) <= limit, "decimal exponent limit")
-    require(digits == "0" or len(digits) + max(0, exp) <= 1000, "mantissa limit")
+    require(abs(exp) <= limit, "decimal exponent limit", ErrorCode.EXPONENT)
+    require(digits == "0" or len(digits) + max(0, exp) <= MAX_DIGITS, "mantissa limit", ErrorCode.MANTISSA)
     n = int(digits) * (-1 if text.startswith("-") else 1)
     if exp < 0:
         return Tag(4, [exp, n])
@@ -42,10 +35,10 @@ def parts(value, document=False):
     if type(value) is int:
         return value, 0
     require(isinstance(value, Tag) and value.number == 4 and
-            isinstance(value.value, list) and len(value.value) == 2, "expected decimal")
+            isinstance(value.value, list) and len(value.value) == 2, "expected decimal", ErrorCode.NUMBER)
     exp, n = value.value
-    require(type(exp) is int and type(n) is int, "invalid decimal components")
-    require((-65536 <= exp <= 65536) if document else (-10000 <= exp < 0), "invalid exponent")
+    require(type(exp) is int and type(n) is int, "invalid decimal components", ErrorCode.NUMBER)
+    require((-65536 <= exp <= 65536) if document else (-MAX_EXPONENT <= exp < 0), "invalid exponent", ErrorCode.EXPONENT)
     return n, exp
 
 
@@ -60,51 +53,61 @@ def digits(value, document=False):
 def named(unit):
     if isinstance(unit, str):
         unit = IDS.get(unit)
-    require(type(unit) is int and unit in SYMBOLS, "unknown unit")
+    require(type(unit) is int and unit in SYMBOLS, "unknown unit", ErrorCode.UNIT)
     return unit
 
 
 def canonical_unit(unit):
     if not isinstance(unit, list):
         return named(unit)
-    require(unit, "empty product")
+    require(unit, "empty product", ErrorCode.UNIT)
     factors = []
     for factor in unit:
-        require(isinstance(factor, list) and len(factor) == 2, "invalid factor")
+        require(isinstance(factor, list) and len(factor) == 2, "invalid factor", ErrorCode.UNIT)
         symbol, power = factor
         if isinstance(power, list):
-            require(len(power) == 2 and all(type(i) is int for i in power), "invalid rational")
+            require(len(power) == 2 and all(type(i) is int for i in power), "invalid rational", ErrorCode.UNIT)
             n, d = power
-            require(n and d > 1 and math.gcd(n, d) == 1, "noncanonical rational")
+            require(n and d > 1 and math.gcd(n, d) == 1, "noncanonical rational", ErrorCode.UNIT)
         else:
-            require(type(power) is int and power, "invalid power")
+            require(type(power) is int and power, "invalid power", ErrorCode.UNIT)
         factors.append([named(symbol), power])
-    require(len(factors) != 1 or factors[0][1] != 1, "redundant unit product")
+    require(len(factors) != 1 or factors[0][1] != 1, "redundant unit product", ErrorCode.UNIT)
     return factors
 
 
 def canonical(item):
-    require(isinstance(item, Tag) and item.number == 44252, "expected tag 44252")
+    require(isinstance(item, Tag) and item.number == 44252, "expected tag 44252", ErrorCode.READING)
     a = item.value
-    require(isinstance(a, list) and 2 <= len(a) <= 4, "wrong reading arity")
+    require(isinstance(a, list) and 2 <= len(a) <= 4, "wrong reading arity", ErrorCode.READING)
     prefix = a[2] if len(a) >= 3 else 0
-    require(type(prefix) is int and prefix in PREFIX and (len(a) != 3 or prefix), "invalid prefix")
-    fields = {}
+    require(type(prefix) is int and prefix in PREFIX and (len(a) != 3 or prefix), "invalid prefix", ErrorCode.PREFIX)
+    checked_parts(a[0])
     if len(a) == 4:
-        fields = a[3] if isinstance(a[3], dict) else {1: a[3]}
-        require(1 in fields and (not isinstance(a[3], dict) or len(fields) > 1), "invalid uncertainty")
-        require(all(type(k) is int and 1 <= k <= 5 for k in fields), "unknown statement")
-    for key, value in [(0, a[0]), *fields.items()]:
-        if key == 4:
-            require(type(value) is int and 1 <= value <= 5, "invalid distribution")
-            continue
-        n, exp = parts(value)
-        require(len(str(abs(n))) <= 1000, "mantissa limit")
-        if key:
-            require(n >= 0 if key == 1 else n > 0, "invalid uncertainty range")
-        if key == 3:
-            require(n <= 10**(-exp), "invalid probability")
+        validate_uncertainty(a[3])
     return Tag(44252, [a[0], canonical_unit(a[1]), *a[2:]])
+
+
+def checked_parts(value):
+    n, exp = parts(value)
+    require(abs(n) < MANTISSA_BOUND, "mantissa limit", ErrorCode.MANTISSA)
+    return n, exp
+
+
+def validate_uncertainty(item):
+    fields = item if isinstance(item, dict) else {1: item}
+    require(1 in fields and (not isinstance(item, dict) or len(fields) > 1),
+            "invalid uncertainty", ErrorCode.UNCERTAINTY)
+    for key, value in fields.items():
+        require(type(key) is int and 1 <= key <= 5, "unknown statement", ErrorCode.UNCERTAINTY)
+        if key == 4:
+            require(type(value) is int and 1 <= value <= 5, "invalid distribution", ErrorCode.UNCERTAINTY)
+            continue
+        n, exp = checked_parts(value)
+        require(n >= 0 if key == 1 else n > 0, "invalid uncertainty range", ErrorCode.UNCERTAINTY)
+        if key == 3:
+            require(n <= 10**(-exp), "invalid probability", ErrorCode.UNCERTAINTY)
+
 
 
 def split_symbol(symbol):
@@ -115,7 +118,7 @@ def split_symbol(symbol):
             unit = IDS.get(symbol[len(token):])
             if unit and unit not in (140, 141):
                 return unit, exp
-    raise Rejected("unknown symbol")
+    raise Rejected("unknown symbol", ErrorCode.UNIT)
 
 
 def unit_text(unit, prefix):
@@ -139,6 +142,11 @@ def unit_text(unit, prefix):
     return scale + " " + "·".join(tokens)
 
 
+def _is_one(value):
+    n, exp = parts(value)
+    return n == 10**(-exp)
+
+
 def render(item):
     a = canonical(item).value
     text = digits(a[0])
@@ -148,20 +156,21 @@ def render(item):
         text = f"({text} ±{digits(fields[1])})"
         for key in sorted(fields.keys() - {1}):
             v = fields[key]
-            if key == 2 and v == 1:
+            if key == 2 and _is_one(v):
                 continue
             tail += f", {FIELDS[key]}=" + (DIST[v] if key == 4 else digits(v))
     return text + unit_text(a[1], a[2] if len(a) > 2 else 0) + tail
 
 
 def parse(text):
+    require(isinstance(text, str), "expected reading text", ErrorCode.TEXT)
     text = text.strip().replace("μ", "µ").replace("Ω", "Ω")
     text = re.sub(r"(?<=10)([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)", lambda m: "^" + m[1].translate(SUP), text)
     main, *statements = re.split(r"\s*,\s*", text)
     match = re.fullmatch(
         rf"(?:({NUM})|\(\s*({NUM})\s*(?:±|\+/?-)\s*({NUM})\s*\))"
         r"(?:[×*x]10\^(-?[0-9]+))?\s+(.+)", main)
-    require(match, "invalid reading syntax")
+    require(match, "invalid reading syntax", ErrorCode.TEXT)
     value = number(match[1] or match[2])
     prefix = small(match[4] or "0")
     factors = []
@@ -172,30 +181,30 @@ def parse(text):
         unit, folded = split_symbol(symbol)
         exponent = 1
         if caret:
-            require(re.fullmatch(r"-?[0-9]+(?:/[0-9]+)?", power), "invalid unit power")
+            require(re.fullmatch(r"-?[0-9]+(?:/[0-9]+)?", power), "invalid unit power", ErrorCode.UNIT)
             exponent = [small(x) for x in power.split("/")] if "/" in power else small(power)
         if folded:
-            require(not factors and not match[4] and exponent == 1, "misplaced prefix")
+            require(not factors and not match[4] and exponent == 1, "misplaced prefix", ErrorCode.PREFIX)
             prefix = folded
         factors.append([unit, exponent])
     unit = factors[0][0] if len(factors) == 1 and factors[0][1] == 1 else factors
     a = [value, unit]
     if prefix or match[3]:
         a.append(prefix)
-    require(not statements or match[3], "missing uncertainty")
+    require(not statements or match[3], "missing uncertainty", ErrorCode.UNCERTAINTY)
     if match[3]:
         fields = {1: number(match[3])}
         for entry in statements:
             key, _, arg = entry.partition("=")
             key = "ν" if key == "nu" else key
-            require(key in FIELDS[2:] and FIELDS.index(key) not in fields, "invalid statement")
+            require(key in FIELDS[2:] and FIELDS.index(key) not in fields, "invalid statement", ErrorCode.UNCERTAINTY)
             if key == "dist":
                 arg = "student-t" if arg == "t" else arg
-                require(arg in DIST[1:], "unknown distribution")
+                require(arg in DIST[1:], "unknown distribution", ErrorCode.UNCERTAINTY)
                 fields[4] = DIST.index(arg)
             else:
                 fields[FIELDS.index(key)] = number(arg)
-        if fields.get(2) == 1:
+        if 2 in fields and _is_one(fields[2]):
             del fields[2]
         a.append(fields if len(fields) > 1 else fields[1])
     return canonical(Tag(44252, a))

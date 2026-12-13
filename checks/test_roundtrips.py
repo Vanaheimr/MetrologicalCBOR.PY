@@ -3,7 +3,7 @@ import os
 import random
 import unittest
 
-from metrological_cbor import decode, encode, from_json, parse, render, to_json
+from metrological_cbor import Measurement, decode, encode, from_json, parse, render, to_json
 
 
 class RoundTrips(unittest.TestCase):
@@ -22,6 +22,8 @@ class RoundTrips(unittest.TestCase):
             text = f"{sign}{digits} {unit}"
             with self.subTest(seed=seed, index=i, text=text):
                 binary = encode(parse(text))
+                reading = Measurement.from_cbor(binary)
+                self.assertEqual(Measurement.from_json(reading.to_json()).to_cbor(), binary)
                 self.assertEqual(render(decode(binary, deterministic=True)), text)
                 document = encode({"reading": parse(text)})
                 self.assertEqual(from_json(to_json(decode(document))), document)

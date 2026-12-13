@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import platform
 
-from .cbor import Rejected, decode, encode
+from .cbor import decode, encode
+from .errors import Rejected
 from .reading import canonical, parse, render
 from .documents import from_json, to_json
 
