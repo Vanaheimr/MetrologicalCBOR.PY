@@ -10,22 +10,46 @@ measurement and JSON profiles of [MCBORConformanceTests](https://github.com/Vana
 Requires Python 3.10 or later and uses only the standard library.
 The bounded CBOR subset covers the supported profiles. COSE and X.509 are out of scope.
 
-## Working with measurements
+## Quick start
+
+Run Python from the root of a local checkout. Each Python example below
+includes its own imports and data.
+
+```sh
+git clone https://github.com/Vanaheimr/MetrologicalCBOR.PY.git
+cd MetrologicalCBOR.PY
+```
+
+### Read a meter value and send it as CBOR
+
+```python
+from metrological_cbor import Measurement, Prefix, Unit
+
+energy = Measurement.parse("1.10 kWh")
+assert energy.unit is Unit.WattHour
+assert energy.prefix is Prefix.Kilo
+
+payload = energy.to_cbor()
+assert payload.hex() == "d9acdc83c48221186e0203"
+received = Measurement.from_cbor(payload)
+assert str(received) == "1.10 kWh"
+assert received == energy
+```
+
+### Keep the resolution of a decimal reading
+
+Both readings below have the same numerical value. The meter reported one
+to hundredths of a kWh and the other to tenths.
 
 ```python
 from decimal import Decimal
-from metrological_cbor import Measurement, Prefix, Uncertainty, Unit
+from metrological_cbor import Measurement, Prefix, Unit
 
 energy = Measurement(Decimal("1.10"), Unit.WattHour, Prefix.Kilo)
-assert str(energy) == "1.10 kWh"
-assert energy.to_cbor().hex() == "d9acdc83c48221186e0203"
-assert Measurement.from_cbor(energy.to_cbor()) == energy
-assert Measurement.parse("1.1 kWh") != energy
-
-voltage = Measurement(Decimal("230.00"), Unit.Volt,
-                      uncertainty=Uncertainty(Decimal("0.12"), coverage_factor=2))
-assert voltage.to_json() == '"(230.00 ±0.12) V, k=2"'
-assert Measurement.from_json(voltage.to_json()) == voltage
+coarser = Measurement.parse("1.1 kWh")
+assert energy.value == coarser.value
+assert energy != coarser
+assert energy.to_cbor() != coarser.to_cbor()
 ```
 
 Construct a `Decimal` from the original text to keep its resolution.
@@ -34,25 +58,165 @@ and preserves fractional zeros independently of the active decimal context.
 Nonnegative exponents become integers. CBOR does not retain the sign of zero.
 Equality compares the representation, including scale and uncertainty.
 
-```python
-from fractions import Fraction
-from metrological_cbor import UnitFactor
+### Record uncertainty from a calibration certificate
 
-toughness = Measurement(Decimal("12.30"),
-                        (UnitFactor(Unit.Pascal), UnitFactor(Unit.Meter, Fraction(1, 2))))
+Keep the reported magnitude and coverage factor together. The remaining
+fields are optional. A single measurement becomes a JSON string.
+
+```python
+from decimal import Decimal
+from metrological_cbor import Distribution, Measurement, Uncertainty, Unit
+
+voltage = Measurement(
+    value=Decimal("230.00"),
+    unit=Unit.Volt,
+    uncertainty=Uncertainty(
+        magnitude=Decimal("0.12"),
+        coverage_factor=2,
+        coverage_probability=Decimal("0.95"),
+        distribution=Distribution.Normal,
+        degrees_of_freedom=45,
+    ),
+)
+assert str(voltage) == "(230.00 ±0.12) V, k=2, p=0.95, dist=normal, ν=45"
+assert Measurement.from_json(voltage.to_json()) == voltage
+assert Measurement.from_cbor(voltage.to_cbor()) == voltage
+```
+
+### Normalize instrument text
+
+The parser recognizes scientific notation, ASCII aliases and superscripts.
+Use `str()` for the canonical spelling. Include a space between the number
+and its unit.
+
+```python
+from metrological_cbor import Measurement
+
+assert str(Measurement.parse("5.0e-3 A")) == "0.0050 A"
+assert str(Measurement.parse("3 μOhm")) == "3 µΩ"
+assert str(Measurement.parse("9.81 m*s⁻²")) == "9.81 m·s^-2"
+assert str(Measurement.parse("(12 +-0.10) V, nu=5, dist=t")) == "(12 ±0.10) V, dist=student-t, ν=5"
+```
+
+### Build a compound unit with a fractional power
+
+Fracture toughness is often expressed in pascals times the square root
+of a meter. Use a `Fraction` for the exponent to keep it exact.
+
+```python
+from decimal import Decimal
+from fractions import Fraction
+from metrological_cbor import Measurement, Unit, UnitFactor
+
+unit = (UnitFactor(Unit.Pascal), UnitFactor(Unit.Meter, Fraction(1, 2)))
+toughness = Measurement(Decimal("12.30"), unit)
 assert str(toughness) == "12.30 Pa·m^1/2"
+assert Measurement.parse(str(toughness)) == toughness
+```
+
+## Metering documents
+
+### Convert an entire JSON record
+
+The module-level `from_json()` returns CBOR bytes. By default it recognizes
+measurement strings in values, including inside arrays. Object keys and
+ordinary strings stay text. Decode the bytes before calling `to_json()`.
+
+```python
+import json
+from metrological_cbor import Measurement, decode, from_json, to_json
+
+source = (
+    '{"meter":"DE-01","energy":"1.10 kWh",'
+    '"voltage":"(230.00 ±0.12) V, k=2","power":"11.0 kW"}'
+)
+payload = from_json(source)
+record = decode(payload, deterministic=True)
+assert record["meter"] == "DE-01"
+assert record["energy"].number == 44252
+assert Measurement.from_tag(record["power"]) == Measurement.parse("11.0 kW")
+assert json.loads(to_json(record)) == json.loads(source)
+assert len(source.encode("utf-8")) == 90
+assert len(payload) == 76
+```
+
+CBOR map ordering may change the order of JSON fields. The comparison above
+checks the contents. The byte counts apply to this particular record.
+
+### Keep identifiers that look like measurements as text
+
+If a charger labels a connector `5 A`, automatic recognition would interpret
+the label as a current. Disable it for the document and tag only the fields
+whose meaning you know.
+
+```python
+from metrological_cbor import Measurement, decode, encode, from_json
+
+source = '{"label":"5 A","current":"16.0 A"}'
+record = decode(from_json(source, auto=False))
+record["current"] = Measurement.parse(record["current"]).to_tag()
+received = decode(encode(record))
+assert received["label"] == "5 A"
+assert Measurement.from_tag(received["current"]).value == 16
+```
+
+### Calculate the energy delivered during a charging session
+
+This example assumes two consecutive readings from the same cumulative
+register with no reset or rollover. Check the units and prefixes before
+subtracting. The library does not convert between Wh and kWh for you.
+
+```python
+from decimal import Decimal
+from metrological_cbor import Measurement, Prefix, Unit, decode, from_json
+
+payload = from_json('{"meter":"DE-01","readings":["1200.00 kWh","1218.35 kWh"]}')
+record = decode(payload)
+start, end = [Measurement.from_tag(item) for item in record["readings"]]
+if not (start.unit == end.unit == Unit.WattHour and start.prefix == end.prefix == Prefix.Kilo):
+    raise ValueError("Both meter readings must be in kWh")
+if end.value < start.value:
+    raise ValueError("The cumulative meter reading decreased")
+
+delivered = Measurement(end.value - start.value, start.unit, start.prefix)
+assert delivered.value == Decimal("18.35")
+assert str(delivered) == "18.35 kWh"
 ```
 
 ## Decoding and diagnostics
 
+### Reject an invalid measurement
+
+When a field must contain a reading, parse it explicitly. Automatic document
+conversion leaves unrecognized strings untouched.
+
 ```python
-from metrological_cbor import DecodeLimits, ErrorCode, Rejected
+from metrological_cbor import ErrorCode, Measurement, Rejected
 
 try:
-    Measurement.from_cbor(energy.to_cbor(), limits=DecodeLimits(max_input_bytes=8))
+    Measurement.parse("5.0mA")
+except Rejected as error:
+    assert error.code == ErrorCode.TEXT
+else:
+    raise AssertionError("Expected a missing separator to be rejected")
+
+assert str(Measurement.parse("5.0 mA")) == "5.0 mA"
+```
+
+### Set a byte budget before decoding
+
+```python
+from metrological_cbor import DecodeLimits, ErrorCode, Measurement, Rejected
+
+payload = Measurement.parse("1.10 kWh").to_cbor()
+limits = DecodeLimits(max_input_bytes=8, max_depth=16, max_items=100)
+try:
+    Measurement.from_cbor(payload, limits=limits)
 except Rejected as error:
     assert error.code == ErrorCode.INPUT
     assert error.offset == 0
+else:
+    raise AssertionError("Expected the 11-byte payload to exceed the budget")
 ```
 
 `Measurement.from_cbor` checks deterministic encoding by default.
@@ -84,12 +248,17 @@ typed model and the original API. Generic `decode` returns the wire model,
 including tag 4 for decimal fractions. Generic `encode` accepts `Decimal`.
 
 ```python
-from metrological_cbor import decode, encode, parse, render
+from metrological_cbor import Measurement, Tag, decode, encode, parse, render
 
 data = encode(parse("5 A"))
 assert data.hex() == "d9acdc820504"
-assert render(decode(data)) == "5 A"
+tag = decode(data)
+assert tag == Tag(44252, [5, 4])  # Unit ID 4 represents amperes.
+assert render(tag) == "5 A"
+assert Measurement.from_tag(tag).to_tag() == tag
 ```
+
+## Tests and conformance runner
 
 Run the standalone tests from the repository root.
 
