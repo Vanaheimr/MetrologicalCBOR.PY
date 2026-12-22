@@ -4,10 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from fractions import Fraction
-import json
 
 from .cbor import DEFAULT_LIMITS, DecodeLimits, Tag, decimal_item, decode, encode
-from .documents import load_json
+from .documents import DEFAULT_MAX_OUTPUT_LENGTH, load_json, to_json
 from .errors import ErrorCode, require
 from .reading import canonical, parse, parts, render, validate_uncertainty
 from .registry import STANDARD_REGISTRY, NamedUnit, PrivateUnit, UnitRegistry
@@ -170,9 +169,9 @@ class Measurement:
                   deterministic: bool = True, registry: UnitRegistry = STANDARD_REGISTRY) -> Measurement:
         return cls.from_tag(decode(data, limits=limits, deterministic=deterministic), registry=registry)
 
-    def to_json(self) -> str:
+    def to_json(self, *, max_output_length: int = DEFAULT_MAX_OUTPUT_LENGTH) -> str:
         """Return the JSON string literal specified for a tag 44252 value."""
-        return json.dumps(str(self), ensure_ascii=False)
+        return to_json(str(self), max_output_length=max_output_length)
 
     @classmethod
     def from_json(cls, text: str, *, limits: DecodeLimits = DEFAULT_LIMITS,

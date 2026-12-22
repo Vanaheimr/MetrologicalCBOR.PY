@@ -7,7 +7,7 @@ import platform
 
 from ._version import __version__
 from .cbor import decode, encode
-from .errors import Rejected
+from .errors import ErrorCode, Rejected
 from .reading import canonical, parse, render
 from .documents import from_json, to_json
 
@@ -63,6 +63,15 @@ def observe(suite, case):
         results["defaultReadings"] = encoded(from_json(case["json"], auto=False))
     elif suite == "json-to-cbor" or (suite == "json-escapes" and case["direction"] == "read"):
         results["toCbor"] = convert(case["json"])
+    elif suite == "json-limits":
+        item = decode(bytes.fromhex(case["cborHex"]))
+        try:
+            results["toJson"] = ok(json=to_json(item, max_output_length=case["maxOutputLength"]))
+        except Rejected as exc:
+            if exc.code != ErrorCode.JSON_LIMIT:
+                raise
+            results["toJson"] = dict(status="rejected", phase="toJson", message=str(exc),
+                                     code="ERR_JSON_LIMIT_EXCEEDED")
     elif suite in ("documents", "json-tags", "json-escapes"):
         data = bytes.fromhex(case["cborHex"])
         result = check("toJson", lambda: to_json(decode(data)), lambda text: ok(json=text))

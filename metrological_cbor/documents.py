@@ -2,6 +2,7 @@
 import base64
 from datetime import datetime, timedelta
 from decimal import Decimal
+from io import StringIO
 import json
 import math
 from uuid import UUID
@@ -27,32 +28,82 @@ def epoch(seconds):
     return instant.isoformat(timespec="milliseconds") + "Z"
 
 
-def to_json(item, *, registry: UnitRegistry = STANDARD_REGISTRY) -> str:
-    if isinstance(item, Decimal):
-        return digits(decimal_item(item), document=True)
-    if isinstance(item, Tag):
-        tag, value = item.number, item.value
-        if tag == 4:
-            return digits(item, document=True)
-        if tag == 44252:
-            return to_json(render(item, registry=registry))
-        if tag == 55799:
-            return to_json(value, registry=registry)
-        if tag == 1:
-            return to_json(epoch(value))
-        if tag == 37 and isinstance(value, bytes) and len(value) == 16:
-            return to_json(str(UUID(bytes=value)))
-        require(tag in (0, 32, 33, 34, 36) and isinstance(value, str), "unsupported tag", ErrorCode.JSON)
-        return to_json(value, registry=registry)
-    if isinstance(item, bytes):
-        return to_json(base64.urlsafe_b64encode(item).decode().rstrip("="))
-    if isinstance(item, list):
-        return "[" + ",".join(to_json(v, registry=registry) for v in item) + "]"
-    if isinstance(item, dict):
-        require(all(isinstance(key, str) for key in item), "non-text JSON key", ErrorCode.JSON)
-        return "{" + ",".join(to_json(k) + ":" + to_json(v, registry=registry) for k, v in item.items()) + "}"
-    require(not isinstance(item, float) or math.isfinite(item), "non-finite float", ErrorCode.JSON)
-    return json.dumps(item, ensure_ascii=False)
+DEFAULT_MAX_OUTPUT_LENGTH = 64 * 1024 * 1024
+
+
+def to_json(item, *, registry: UnitRegistry = STANDARD_REGISTRY,
+            max_output_length: int = DEFAULT_MAX_OUTPUT_LENGTH) -> str:
+    """Limit the complete compact JSON text to max_output_length UTF-16 code units."""
+    require(type(max_output_length) is int and max_output_length >= 0,
+            "invalid max_output_length", ErrorCode.CONFIG)
+    output = StringIO()
+    remaining = max_output_length
+
+    def check(size):
+        require(size <= remaining, "JSON output limit exceeded", ErrorCode.JSON_LIMIT)
+
+    def emit(text):
+        nonlocal remaining
+        check(len(text))
+        size = len(text) if text.isascii() else len(text) + sum(ord(c) > 0xffff for c in text)
+        check(size)
+        remaining -= size
+        output.write(text)
+
+    def quoted(value):
+        check(len(value) + 2)
+        emit('"')
+        # Bound the temporary escaped string even for a single long value.
+        for start in range(0, len(value), 8192):
+            emit(json.dumps(value[start:start + 8192], ensure_ascii=False)[1:-1])
+        emit('"')
+
+    def write(value):
+        if isinstance(value, Decimal):
+            value = decimal_item(value)
+        if isinstance(value, Tag):
+            tag, inner = value.number, value.value
+            if tag == 4:
+                emit(digits(value, document=True))
+            elif tag == 44252:
+                quoted(render(value, registry=registry))
+            elif tag == 55799:
+                write(inner)
+            elif tag == 1:
+                quoted(epoch(inner))
+            elif tag == 37 and isinstance(inner, bytes) and len(inner) == 16:
+                quoted(str(UUID(bytes=inner)))
+            else:
+                require(tag in (0, 32, 33, 34, 36) and isinstance(inner, str), "unsupported tag", ErrorCode.JSON)
+                quoted(inner)
+        elif isinstance(value, bytes):
+            check(2 + (4 * len(value) + 2) // 3)
+            quoted(base64.urlsafe_b64encode(value).decode().rstrip("="))
+        elif isinstance(value, str):
+            quoted(value)
+        elif isinstance(value, list):
+            emit("[")
+            for index, child in enumerate(value):
+                if index:
+                    emit(",")
+                write(child)
+            emit("]")
+        elif isinstance(value, dict):
+            emit("{")
+            for index, (key, child) in enumerate(value.items()):
+                require(isinstance(key, str), "non-text JSON key", ErrorCode.JSON)
+                if index:
+                    emit(",")
+                quoted(key)
+                emit(":")
+                write(child)
+            emit("}")
+        else:
+            require(not isinstance(value, float) or math.isfinite(value), "non-finite float", ErrorCode.JSON)
+            emit(json.dumps(value, ensure_ascii=False))
+
+    write(item)
+    return output.getvalue()
 
 
 def unique(pairs):

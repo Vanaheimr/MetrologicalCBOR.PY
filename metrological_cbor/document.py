@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .cbor import DEFAULT_LIMITS, MAX_EXPONENT, MANTISSA_BOUND, DecodeLimits, Tag, decode, encode
-from .documents import load_json, to_json
+from .documents import DEFAULT_MAX_OUTPUT_LENGTH, load_json, to_json
 from .errors import ErrorCode, Rejected, require
 from .model import Measurement, _decimal
 from .reading import parts
@@ -67,8 +67,9 @@ class Document:
         except RecursionError as exc:
             raise Rejected("cyclic or deeply nested document", ErrorCode.DEPTH) from exc
 
-    def to_json(self) -> str:
+    def to_json(self, *, max_output_length: int = DEFAULT_MAX_OUTPUT_LENGTH) -> str:
         try:
-            return to_json(_write(self.data, self.registry), registry=self.registry)
+            return to_json(_write(self.data, self.registry), registry=self.registry,
+                           max_output_length=max_output_length)
         except RecursionError as exc:
             raise Rejected("cyclic or deeply nested document", ErrorCode.DEPTH) from exc

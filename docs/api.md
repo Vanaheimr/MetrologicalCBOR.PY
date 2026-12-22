@@ -46,7 +46,7 @@ Where present, `limits` defaults to `DEFAULT_LIMITS`.
 | Instance method | Result |
 |---|---|
 | `to_text()` or `str(m)` | Canonical measurement text |
-| `to_json()` | A JSON string literal as a Python `str` |
+| `to_json(*, max_output_length=…)` | A JSON string literal as a Python `str` |
 | `to_tag()` | A fresh `Tag(44252, fields)` with numeric unit IDs |
 | `to_cbor()` | Deterministically encoded `bytes` |
 | `to_prefix(prefix)` | A rescaled reading. An unchanged prefix returns the same instance. |
@@ -156,7 +156,7 @@ JSON. CBOR also accepts integer map keys in this profile.
 |---|---|
 | `Document.from_json(text, *, auto=True, registry=…, limits=…)` | Read a JSON `str` or UTF-8 bytes. Recognize measurement strings in values, never keys. |
 | `Document.from_cbor(data, *, registry=…, limits=…, deterministic=True)` | Read one CBOR value and convert nested readings to `Measurement` objects. |
-| `doc.to_json()` | Return compact JSON text. Bytes use unpadded base64url. |
+| `doc.to_json(*, max_output_length=…)` | Return compact JSON text. Bytes use unpadded base64url. |
 | `doc.to_cbor()` | Encode the current tree. Checks typed readings against the document registry. |
 
 Document decimals within measurement bounds become `Decimal` objects.
@@ -193,7 +193,7 @@ semantic validation.
 | `encode(value)` | CBOR bytes from supported wire values, including `Decimal`, bytes, lists, dictionaries and tags |
 | `decode(data, *, deterministic=False, limits=…)` | One decoded wire value. Decimal fractions and readings remain tags. |
 | `from_json(text, auto=True, *, limits=…, registry=…)` | CBOR bytes directly from a JSON document |
-| `to_json(item, *, registry=…)` | JSON text from a decoded wire value |
+| `to_json(item, *, registry=…, max_output_length=…)` | JSON text from a decoded wire value |
 
 ```python
 from metrological_cbor import Tag, canonical, decode, encode, render
@@ -227,6 +227,11 @@ The seven keyword arguments are nonnegative integers. Only
 | `max_map_pairs` | 1,000,000 | Each map |
 | `max_bignum_bytes` | 416 | CBOR bignum payload |
 
+The output budget `max_output_length` defaults to `DEFAULT_MAX_OUTPUT_LENGTH`
+(67,108,864 UTF-16 code units). Escapes, property names and separators all
+count. An overrun raises `Rejected` with `ErrorCode.JSON_LIMIT`. A negative
+or non-integer budget raises `ErrorCode.CONFIG`.
+
 JSON structure limits apply after standard library parsing. Set an input
 byte cap when reading untrusted documents. Increasing limits cannot remove
 Python's own recursion limit.
@@ -242,7 +247,7 @@ be `None` for semantic failures. Message wording is diagnostic.
 | Limits | `CONFIG`, `INPUT`, `DEPTH`, `ITEMS`, `STRING`, `ARRAY`, `MAP`, `BIGNUM` |
 | Numbers | `NUMBER`, `MANTISSA`, `EXPONENT` |
 | Measurements | `READING`, `UNIT`, `PREFIX`, `UNCERTAINTY`, `TEXT` |
-| Documents | `JSON` |
+| Documents | `JSON`, `JSON_LIMIT` |
 
 ```python
 from metrological_cbor import ErrorCode, Rejected, decode

@@ -26,6 +26,7 @@ class ErrorCode(str, Enum):
     UNCERTAINTY = "invalid_uncertainty"
     TEXT = "invalid_text"
     JSON = "invalid_json"
+    JSON_LIMIT = "json_output_limit"
 
 
 class Rejected(ValueError):

@@ -220,6 +220,11 @@ The module-level `from_json()` returns CBOR bytes. By default it recognizes
 measurement strings in values, including inside arrays. Object keys and
 ordinary strings stay text. Decode the bytes before calling `to_json()`.
 
+`to_json`, `Document.to_json` and `Measurement.to_json` accept the keyword
+`max_output_length`. It defaults to 67,108,864 UTF-16 code units for the entire
+JSON text, including escapes and punctuation. Exceeding it raises `Rejected`
+with `ErrorCode.JSON_LIMIT`. Zero permits no output.
+
 ```python
 import json
 from metrological_cbor import Measurement, decode, from_json, to_json
