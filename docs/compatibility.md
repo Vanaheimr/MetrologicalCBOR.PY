@@ -6,6 +6,10 @@ and [text mapping](https://github.com/OpenChargingTechnology/Whitepapers/blob/30
 with the TypeScript 0.13.0 development checkout at `458007c` and
 [Styx](https://github.com/Vanaheimr/Styx/tree/a6be9f36/Styx/Illias/Metrology)
 at `a6be9f36`. Commit IDs refer to the checkouts used in MCBORConformanceTests.
+The C# code has since moved from Styx to
+[MetrologicalCBOR.NET](https://github.com/Vanaheimr/MetrologicalCBOR.NET).
+The comparison does not cover
+[MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS), which was added later.
 
 ## Findings by requirement
 
@@ -24,9 +28,8 @@ at `a6be9f36`. Commit IDs refer to the checkouts used in MCBORConformanceTests.
 - Preserve the original bytes for signed data. Numeric IDs replace symbolic aliases on re-encoding.
   The text mapping omits a coverage factor equal to one, including `1.00`.
   The TypeScript checkout reviewed above used to print the explicit factor.
-  The shared coverage-factor tests now require the short text in all three
-  languages. Python and TypeScript preserve explicit unity in typed CBOR.
-  Styx re-encodes the implicit default.
+  The shared coverage-factor tests now require the short text in all four
+  languages, and all four preserve explicit unity in typed CBOR.
 - Equality compares representations. Python supports private registries and
   explicit SI prefix changes except for Celsius. Dimensional equivalence,
   calculation of standard uncertainty and an ASCII formatter remain separate
@@ -49,7 +52,7 @@ The pinned annex contains 36 valid readings, 64 invalid or survey cases,
 against expected outputs and checks the typed API on valid readings and
 normative refusals. Survey observations are informational. The nightly
 generator adds 5,000 deterministic cases per seed. The parent suite compares
-all three implementations on the measurement and JSON profiles.
+all four implementations on the measurement and JSON profiles.
 
 Run these from the Python checkout with the pinned Whitepapers checkout
 beside it. The standalone tests need no sibling repository.
