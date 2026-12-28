@@ -1,4 +1,4 @@
-# MetrologicalCBOR.PY
+# Metrological CBOR for Python
 
 [![CI](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml/badge.svg?branch=master)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml)
