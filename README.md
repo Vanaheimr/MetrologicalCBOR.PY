@@ -493,6 +493,11 @@ Python on all three platforms against the current annex on `master` and
 generates 5,000 readings to check CBOR, text and JSON round trips.
 The Linux job also publishes the full benchmark table in the run summary
 and the two reports in the `python-benchmarks` artifact.
+
+In both workflows macOS is a run of its own, with its own run ID. If GitHub has
+no macOS runner free, it is skipped with a warning. A failure on macOS still
+fails the workflow.
+
 To reproduce a run, use the same specification revision and set
 `MCBOR_SEED` to the GitHub Actions run ID.
 

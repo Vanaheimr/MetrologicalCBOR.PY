@@ -4,22 +4,30 @@ on:
   schedule:
     - cron: '37 3 * * *'
   workflow_dispatch:
+    inputs:
+      macos:
+        description: Leave empty. Set by the macos job, the commit to build on macOS only.
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    # macOS is not part of a normal run. The macos job starts it as a run of its
+    # own, with the commit in inputs.macos.
     name: Latest Python on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.macos && '["macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7
         with:
+          # Empty in a normal run, which means the commit of the run.
+          ref: ${{ inputs.macos }}
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -49,3 +57,13 @@ jobs:
           name: python-benchmarks
           path: benchmarks/results/full.*
           if-no-files-found: error
+
+  macos:
+    # GitHub does not always have a macOS runner free. Then macOS is skipped with
+    # a warning; a macOS job that ran and failed fails this one.
+    if: ${{ !inputs.macos }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/macos-if-available.yml
+    with:
+      workflow: nightly.yml
