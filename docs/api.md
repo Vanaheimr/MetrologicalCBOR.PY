@@ -7,6 +7,10 @@ and [diagnostics](#limits-and-errors). See the [README](../README.md) for a
 walkthrough and the [implementation comparison](compatibility.md) for differences
 between runtimes.
 
+The shared `_cbor_core` module is private. Use `decode` and `encode` for the
+measurement profile and its stable `Rejected` diagnostics. The COSE package
+installs separately and handles its own envelope format.
+
 ## Measurement
 
 ```text

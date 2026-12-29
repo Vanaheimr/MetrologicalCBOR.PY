@@ -15,6 +15,8 @@ The suite compares this package with [MetrologicalCBOR.NET](https://github.com/V
 [MetrologicalCBOR.TS](https://github.com/Vanaheimr/MetrologicalCBOR.TS) and
 [MetrologicalCBOR.RS](https://github.com/Vanaheimr/MetrologicalCBOR.RS) for measurements and JSON.
 [COSE.PY](https://github.com/Vanaheimr/COSE.PY) covers signed messages in Python.
+Both projects ship the same private RFC 8949 reader and writer. The measurement
+profile keeps its own map, preferred encoding, decimal and diagnostic rules.
 
 [Quick start](#quick-start) · [API reference](docs/api.md) ·
 [Metering documents](#metering-documents) · [Diagnostics](#decoding-and-diagnostics) ·
