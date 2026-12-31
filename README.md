@@ -1,8 +1,8 @@
 # Metrological CBOR for Python
 
-[![CI](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml)
-[![Nightly](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml/badge.svg?branch=master)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml)
-[![Conformance CI](https://github.com/Vanaheimr/MCBORConformanceTests/actions/workflows/ci.yml/badge.svg)](https://github.com/Vanaheimr/MCBORConformanceTests/actions/workflows/ci.yml)
+[![CI](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml/badge.svg?branch=master&event=push)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush)
+[![Nightly](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml/badge.svg?branch=master&event=schedule)](https://github.com/Vanaheimr/MetrologicalCBOR.PY/actions/workflows/nightly.yml?query=branch%3Amaster+event%3Aschedule)
+[![Conformance CI](https://github.com/Vanaheimr/MCBORConformanceTests/actions/workflows/ci.yml/badge.svg?branch=master&event=push)](https://github.com/Vanaheimr/MCBORConformanceTests/actions/workflows/ci.yml?query=branch%3Amaster+event%3Apush)
 
 Independent Python implementation of Metrological CBOR (tag 44252) for the
 measurement and JSON profiles of [MCBORConformanceTests](https://github.com/Vanaheimr/MCBORConformanceTests).
