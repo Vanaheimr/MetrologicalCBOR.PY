@@ -1,4 +1,4 @@
-# Copyright (c) 2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+# Copyright (c) 2027 GraphDefined GmbH <achim.friedland@graphdefined.com>
 # Shared source: Vanaheimr/MetrologicalCBOR.PY, metrological_cbor/_cbor_core.py
 # SPDX-License-Identifier: Apache-2.0
 
